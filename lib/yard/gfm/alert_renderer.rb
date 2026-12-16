@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "strscan"
+
 module YARD
   module GFM
     # Turns GitHub alert blockquotes in rendered HTML into GitHub's alert
@@ -24,6 +26,11 @@ module YARD
     #   reaches this class as one blockquote. Splitting it at each marker
     #   restores what GitHub shows: the quote, then the alert.
     #
+    # The work is linear in the size of the HTML. Every scan runs once, on a
+    # StringScanner, and offsets are bytes: `Regexp#match(string, position)`
+    # and character offsets both cost time proportional to the position, which
+    # made an earlier version quadratic.
+    #
     # @example
     #   YARD::GFM::AlertRenderer.new.call("<blockquote>\n<p>[!TIP]\nUse it.</p>\n</blockquote>")
     #   # => "<div class=\"markdown-alert markdown-alert-tip\">…<p>Use it.</p>\n</div>"
@@ -43,10 +50,27 @@ module YARD
       # than inside a list item or a table cell.
       BLOCK_END = %r{(?:</(?:p|ul|ol|dl|pre|div|table|blockquote|h[1-6])>|<hr\s*/?>)\z}i
 
+      # How many bytes before a marker {BLOCK_END} can start: `</blockquote>`
+      # is the longest, with room for `<hr />` spelled with extra spaces.
+      LONGEST_BLOCK_END = 24
+
+      # The bytes HTML treats as whitespace between tags.
+      WHITESPACE_BYTES = [0x20, 0x09, 0x0A, 0x0D, 0x0C].freeze
+
       # What is left of the marker's paragraph when the marker had it alone.
       EMPTY_PARAGRAPH_END = %r{\A\s*</p>}
 
-      # A top-level blockquote: offsets of the whole element and of its content.
+      # One blockquote tag, by byte offset.
+      Tag = Data.define(:start, :finish, :text) do
+        # @return [Boolean] whether this is `</blockquote>`
+        def closing? = text.start_with?("</")
+      end
+
+      # One marker paragraph's opening, by byte offset.
+      Marker = Data.define(:start, :finish, :kind, :paragraph_attributes)
+
+      # A top-level blockquote: byte offsets of the whole element and of its
+      # content.
       Blockquote = Data.define(:opening_tag, :start, :content_start, :content_end, :finish)
 
       # Renders every alert in the HTML.
@@ -60,17 +84,23 @@ module YARD
         output = +""
         cursor = 0
         top_level_blockquotes(html).each do |blockquote|
-          replacement = render(html[blockquote.content_start...blockquote.content_end], blockquote.opening_tag)
+          replacement = render(bytes(html, blockquote.content_start, blockquote.content_end), blockquote.opening_tag)
           next unless replacement
 
-          output << html[cursor...blockquote.start] << replacement
+          output << bytes(html, cursor, blockquote.start) << replacement
           cursor = blockquote.finish
         end
 
-        output << html[cursor..]
+        output << bytes(html, cursor, html.bytesize)
       end
 
       private
+
+      # @param string [String]
+      # @param from [Integer] byte offset
+      # @param to [Integer] byte offset, exclusive
+      # @return [String]
+      def bytes(string, from, to) = string.byteslice(from, to - from)
 
       # Walks the blockquote tags in order, keeping the nesting depth.
       #
@@ -81,8 +111,8 @@ module YARD
         depth = 0
         opening = nil
 
-        each_tag(html) do |tag|
-          if tag[1].empty?
+        tags(html).each do |tag|
+          if !tag.closing?
             opening = tag if depth.zero?
             depth += 1
           elsif depth.positive?
@@ -95,23 +125,33 @@ module YARD
       end
 
       # @param html [String]
-      # @yieldparam tag [MatchData] one blockquote tag
-      # @return [void]
-      def each_tag(html)
-        position = 0
-        while (tag = BLOCKQUOTE_TAG.match(html, position))
-          yield tag
-          position = tag.end(0)
-        end
+      # @return [Array<Tag>] every blockquote tag, in order
+      def tags(html)
+        matches(html, BLOCKQUOTE_TAG) { |scanner, start| Tag.new(start:, finish: scanner.pos, text: scanner.matched) }
       end
 
-      # @param opening [MatchData] the blockquote's opening tag
-      # @param closing [MatchData] its matching closing tag
+      # Scans once for every match of a pattern.
+      #
+      # @param string [String]
+      # @param pattern [Regexp]
+      # @yieldparam scanner [StringScanner] positioned after the match
+      # @yieldparam start [Integer] the match's first byte
+      # @yieldreturn [Object] what to collect for the match
+      # @return [Array<Object>]
+      def matches(string, pattern)
+        scanner = StringScanner.new(string)
+        found = []
+        found << yield(scanner, scanner.pos - scanner.matched.bytesize) while scanner.scan_until(pattern)
+        found
+      end
+
+      # @param opening [Tag] the blockquote's opening tag
+      # @param closing [Tag] its matching closing tag
       # @return [Blockquote]
       def blockquote_between(opening, closing)
         Blockquote.new(
-          opening_tag: opening[0], start: opening.begin(0), content_start: opening.end(0),
-          content_end: closing.begin(0), finish: closing.end(0)
+          opening_tag: opening.text, start: opening.start, content_start: opening.finish,
+          content_end: closing.start, finish: closing.finish
         )
       end
 
@@ -126,40 +166,59 @@ module YARD
         markers = top_level_markers(content)
         return if markers.empty?
 
-        lead = content[0...markers.first.begin(0)]
+        lead = bytes(content, 0, markers.first.start)
         parts = lead.strip.empty? ? [] : ["#{opening_tag}#{lead.rstrip}\n</blockquote>"]
         markers.each_with_index do |marker, index|
-          stop = markers[index + 1]&.begin(0) || content.length
-          parts << alert(marker, content[marker.end(0)...stop])
+          stop = markers[index + 1]&.start || content.bytesize
+          parts << alert(marker, bytes(content, marker.finish, stop))
         end
 
         parts.join("\n")
       end
 
+      # Finds the marker paragraphs at the blockquote's top level. The nesting
+      # depth is carried forward from marker to marker through the list of
+      # tags, never recounted from the start.
+      #
       # @param content [String] a blockquote's inner HTML
-      # @return [Array<MatchData>] its marker paragraphs, in order
+      # @return [Array<Marker>] its top-level marker paragraphs, in order
       def top_level_markers(content)
-        markers = []
-        position = 0
-        while (marker = MARKER_PARAGRAPH.match(content, position))
-          markers << marker if top_level?(content[0...marker.begin(0)])
-          position = marker.end(0)
+        nested = tags(content)
+        next_tag = 0
+        depth = 0
+
+        candidates(content).select do |marker|
+          while next_tag < nested.size && nested[next_tag].finish <= marker.start
+            depth += nested[next_tag].closing? ? -1 : 1
+            next_tag += 1
+          end
+          depth.zero? && after_block_end?(content, marker.start)
         end
-        markers
       end
 
-      # @param before [String] the content in front of a marker paragraph
-      # @return [Boolean] whether the paragraph is a direct child of the
-      #   blockquote: outside any nested blockquote, after a block's end
-      def top_level?(before)
-        depth = before.scan(BLOCKQUOTE_TAG).sum { |(closing)| closing.empty? ? 1 : -1 }
-        return false unless depth.zero?
-
-        trimmed = before.rstrip
-        trimmed.empty? || trimmed.match?(BLOCK_END)
+      # @param content [String]
+      # @return [Array<Marker>] every marker paragraph, nested or not
+      def candidates(content)
+        matches(content, MARKER_PARAGRAPH) do |scanner, start|
+          Marker.new(start:, finish: scanner.pos, kind: scanner[:marker],
+                     paragraph_attributes: scanner[:paragraph_attributes])
+        end
       end
 
-      # @param marker [MatchData] the marker paragraph's opening
+      # @param content [String]
+      # @param offset [Integer] the byte where a marker paragraph starts
+      # @return [Boolean] whether only whitespace separates it from the start
+      #   of the content or from the end of a block-level element
+      def after_block_end?(content, offset)
+        last = offset - 1
+        last -= 1 while last >= 0 && WHITESPACE_BYTES.include?(content.getbyte(last))
+        return true if last.negative?
+
+        from = [last - LONGEST_BLOCK_END + 1, 0].max
+        bytes(content, from, last + 1).scrub.match?(BLOCK_END)
+      end
+
+      # @param marker [Marker] the marker paragraph's opening
       # @param rest [String] everything from the marker to the alert's end
       # @return [String] the alert
       def alert(marker, rest)
@@ -167,10 +226,10 @@ module YARD
           if rest.match?(EMPTY_PARAGRAPH_END)
             rest.sub(EMPTY_PARAGRAPH_END, "")
           else
-            "<p#{marker[:paragraph_attributes]}>#{rest.lstrip}"
+            "<p#{marker.paragraph_attributes}>#{rest.lstrip}"
           end
 
-        Alert.for(marker[:marker]).wrap(body.strip)
+        Alert.for(marker.kind).wrap(body.strip)
       end
     end
   end

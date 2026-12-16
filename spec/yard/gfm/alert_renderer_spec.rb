@@ -116,6 +116,37 @@ RSpec.describe YARD::GFM::AlertRenderer do
     it { is_expected.to end_with("</div>\n<p>End.</p>") }
   end
 
+  context "with multi-byte text around and inside the alerts" do
+    let(:html) { "<p>Café ✓</p>\n<blockquote><p>[!NOTE]\nÜber 🚀.</p></blockquote>\n<p>Fin ✓</p>" }
+
+    it { is_expected.to start_with("<p>Café ✓</p>\n<div") }
+    it { is_expected.to include("Note</p>\n<p>Über 🚀.</p>\n</div>") }
+    it { is_expected.to end_with("</div>\n<p>Fin ✓</p>") }
+  end
+
+  context "with a very large input" do
+    # 40,000 markers in each of the three shapes that made the first version
+    # quadratic: one merged blockquote, markers inside list items, and
+    # separate blockquotes, all with multi-byte text. The quadratic version
+    # needed minutes for this; the linear one takes well under a second, so
+    # the generous bound holds on a slow CI runner without going flaky.
+    let(:count) { 40_000 }
+    let(:html) do
+      "<blockquote>#{"<p>[!NOTE]\né</p>\n" * count}</blockquote>\n" \
+      "<blockquote><ul>#{"<li><p>[!TIP]\né</p></li>\n" * count}</ul></blockquote>\n" +
+        ("<blockquote><p>[!CAUTION]\n✓</p></blockquote>\n" * count)
+    end
+
+    it "renders every top-level alert in linear time" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      kinds = alert_kinds.tally
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+      expect(kinds).to eq("note" => count, "caution" => count)
+      expect(elapsed).to be < 10
+    end
+  end
+
   context "with HTML that has no marker at all" do
     let(:html) { "<blockquote><p>Plain.</p></blockquote>" }
 
