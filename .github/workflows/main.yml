@@ -1,0 +1,53 @@
+name: Ruby
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    name: Ruby ${{ matrix.ruby }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.2 is the gemspec's floor (required_ruby_version): Data.define
+        # arrived in 3.2.
+        ruby:
+          - '3.2'
+          - '3.3'
+          - '3.4'
+          - '4.0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Run the specs
+        run: bundle exec rspec
+
+  lint:
+    runs-on: ubuntu-latest
+    name: Rubocop and YARD coverage
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - name: Run rubocop
+        run: bundle exec rubocop
+      - name: Check that every public object is documented
+        run: bundle exec yard stats --list-undoc | tee /dev/stderr | grep -q '100.00% documented'
