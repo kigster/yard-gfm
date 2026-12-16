@@ -51,3 +51,21 @@ jobs:
         run: bundle exec rubocop
       - name: Check that every public object is documented
         run: bundle exec yard stats --list-undoc | tee /dev/stderr | grep -q '100.00% documented'
+
+  # The Docs workflow publishes only from main. Building the same site here,
+  # with every warning fatal, catches a broken plugin or template, or an
+  # image the README cannot show, before the merge rather than after it.
+  docs:
+    runs-on: ubuntu-latest
+    name: Build the YARD site
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - name: Generate the YARD site, failing on any warning
+        run: bundle exec yard doc --fail-on-warning
