@@ -54,8 +54,12 @@ version:
 clean:
     {{ rbenv }} rake clean
 
+# Make the shipped files readable by everyone, whatever the umask
+permissions:
+    {{ rbenv }} rake permissions
+
 # Build the .gem and push it to RubyGems; the OTP comes from 1Password unless passed
-publish otp="":
+publish otp="": permissions
     #!/usr/bin/env bash
     set -euo pipefail
     eval "$(rbenv init - bash 2>/dev/null || true)"
