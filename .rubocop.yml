@@ -1,0 +1,61 @@
+AllCops:
+  TargetRubyVersion: 3.2
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - "doc/**/*"
+    - "pkg/**/*"
+    - "tmp/**/*"
+    - "vendor/**/*"
+
+plugins:
+  - rubocop-rspec
+  - rubocop-rake
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+
+# lib/yard-gfm.rb is the name YARD requires for `--plugin gfm`.
+Naming/FileName:
+  Exclude:
+    - "lib/yard-gfm.rb"
+
+# Specs are prose, and RSpec blocks are not methods.
+Metrics/BlockLength:
+  Exclude:
+    - "spec/**/*.rb"
+    - "*.gemspec"
+
+# Alert::KINDS carries five octicon paths, long by nature.
+Metrics/ClassLength:
+  Max: 150
+
+Metrics/MethodLength:
+  Max: 20
+
+Metrics/AbcSize:
+  Max: 20
+
+Layout/LineLength:
+  Max: 120
+
+# Integration specs assert on a whole generated site in one example.
+RSpec/MultipleExpectations:
+  Max: 4
+
+RSpec/ExampleLength:
+  Max: 15
+
+RSpec/NestedGroups:
+  Max: 4
+
+RSpec/MultipleMemoizedHelpers:
+  Max: 8
+
+# Integration specs describe a whole `yard doc` run, not one class.
+RSpec/DescribeClass:
+  Exclude:
+    - "spec/integration/**/*.rb"
