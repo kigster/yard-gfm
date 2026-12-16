@@ -61,16 +61,30 @@ RSpec.describe YARD::GFM::ImagePublisher, :fixture_project do
   end
 
   context "with images that must not be copied" do
-    let(:html) do
-      %(<img src="docs/img/missing.png"><img src="../outside.png"><img src="docs/img/linked.png"><img src=".env">)
-    end
+    let(:html) { FixtureProject::REFUSED_IMAGES.map { |image| %(<img src="#{image}">) }.join }
 
     it { is_expected.to eq(html) }
 
     it "warns once per image and copies nothing" do
       published
       expect(Dir.exist?(output_dir)).to be(false)
-      expect(logger).to have_received(:warn).exactly(4).times
+      expect(logger).to have_received(:warn).exactly(FixtureProject::REFUSED_IMAGES.size).times
+    end
+
+    it "explains the symlink to a secret" do
+      published
+      expect(logger).to have_received(:warn).with(
+        "yard-gfm: README.md shows the image docs/img/leak.png, which is not copied because " \
+        "a symlink points it at something that is not an image"
+      )
+    end
+
+    it "explains the NUL byte" do
+      published
+      expect(logger).to have_received(:warn).with(
+        "yard-gfm: README.md shows the image docs/img/a%00.png, which is not copied because " \
+        "its path contains a NUL byte"
+      )
     end
 
     it "names the document, the image and the reason" do
@@ -94,12 +108,54 @@ RSpec.describe YARD::GFM::ImagePublisher, :fixture_project do
     end
   end
 
-  context "without a serializer" do
-    let(:serializer) { nil }
+  context "when the image cannot be read" do
     let(:html) { %(<img src="docs/img/logo.png">) }
 
+    before do
+      allow(File).to receive(:binread).and_call_original
+      allow(File).to receive(:binread).with(File.realpath(File.join(project_dir, "docs/img/logo.png")))
+                                      .and_raise(Errno::EACCES, "denied")
+    end
+
     it { is_expected.to eq(html) }
-    it { expect { published }.not_to raise_error }
+
+    it "warns instead of failing the build" do
+      published
+      expect(logger).to have_received(:warn).with(
+        "yard-gfm: README.md shows the image docs/img/logo.png, which is not copied because " \
+        "it cannot be copied (Permission denied - denied)"
+      )
+    end
+  end
+
+  context "when the output directory cannot be written" do
+    let(:html) { %(<img src="docs/img/logo.png">) }
+
+    before { allow(serializer).to receive(:serialize).and_raise(Errno::EROFS, "/doc") }
+
+    it "warns instead of failing the build" do
+      published
+      expect(logger).to have_received(:warn).with(%r{it cannot be copied \(Read-only file system - /doc\)})
+    end
+  end
+
+  [
+    ["without a serializer", nil],
+    ["with yard server's serializer", YARD::Server::DocServerSerializer.new],
+    ["with a file serializer that has no output directory", YARD::Serializers::FileSystemSerializer.new(basepath: "")]
+  ].each do |description, server_serializer|
+    context description do
+      let(:serializer) { server_serializer }
+      let(:html) { %(<img src="docs/img/logo.png"><img src="docs/img/missing.png">) }
+
+      it { is_expected.to eq(html) }
+
+      it "neither copies nor warns" do
+        published
+        expect(File).not_to exist("/docs/img/logo.png")
+        expect(logger).not_to have_received(:warn)
+      end
+    end
   end
 
   context "with something that is not a String" do

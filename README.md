@@ -88,9 +88,10 @@ The plugin copies every such image into the output directory under the same path
 - A path is resolved as GitHub resolves it, relative to the file that references it. When a file in a subdirectory (`docs/guide.md`) shows `img/chart.png`, the image is copied to `docs/img/chart.png` and the `src` is rewritten to match, because YARD renders every extra file at the top of the output directory.
 - Absolute URLs, protocol-relative `//host/...` URLs, `data:` URIs, anchors and site-absolute `/paths` are left alone.
 - A missing image is a warning, never a failed build.
+- `yard server` gets no copies: it renders pages on request and has no output directory to copy into. Its start page also routes a repository-relative image URL such as `/docs/img/a.png` to its own `/docs/` handler, so check images with `yard doc`.
 
 > [!IMPORTANT]
-> Nothing outside the project root is ever copied: a path that climbs out with `..` and a symlink that points out are both refused with a warning. Only files with an image extension (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.avif`, `.apng`, `.bmp`, `.ico`, `.tif`, `.tiff`) are copied, so a stray `<img src=".env">` cannot publish a secret.
+> Nothing outside the project root is ever copied: a path that climbs out with `..` and a symlink that points out are both refused with a warning. Only files with an image extension (`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.avif`, `.apng`, `.bmp`, `.ico`, `.tif`, `.tiff`) are copied, so a stray `<img src=".env">` cannot publish a secret. The checks run on the symlink's target, so `docs/img/logo.png -> ../../.env` is refused too. Files over 50 MB are refused as well.
 
 ## What it does not do
 

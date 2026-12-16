@@ -33,9 +33,37 @@ module FixtureProject
     ![escape](../outside.png)
     ![linked](docs/img/linked.png)
     ![secret](.env)
+    ![leak](docs/img/leak.png)
+    ![nul](docs/img/a%00.png)
+
+    Two adjacent alerts follow.
+
+    > [!NOTE]
+    > First of two.
+
+    > [!WARNING]
+    > Second of two.
+
+    Three adjacent alerts follow.
+
+    > [!TIP]
+    > First of three.
+
+    > [!IMPORTANT]
+    > Second of three.
+
+    > [!CAUTION]
+    > Third of three.
 
     See [the guide](docs/guide.md).
   MARKDOWN
+
+  # The images the README refers to that must not be copied, as written.
+  REFUSED_IMAGES = %w[docs/img/missing.png ../outside.png docs/img/linked.png .env docs/img/leak.png
+                      docs/img/a%00.png].freeze
+
+  # The alert kinds the README renders, in order.
+  README_ALERTS = %w[note warning note warning tip important caution].freeze
 
   # An extra file one directory down, whose image path is relative to it.
   GUIDE = <<~MARKDOWN
@@ -75,9 +103,7 @@ module FixtureProject
     write("lib/widget.rb", SOURCE)
     write(".yardopts", "#{yardopts.join("\n")}\n")
     write(".env", "SECRET=not-for-publishing\n")
-    %w[docs/img/logo.png demo/demo.gif docs/img/chart.png].each { |image| write(image, IMAGE_BYTES) }
-    File.binwrite(File.join(sandbox, "outside.png"), IMAGE_BYTES)
-    File.symlink(File.join(sandbox, "outside.png"), File.join(project_dir, "docs/img/linked.png"))
+    write_images
     project_dir
   end
 
@@ -92,17 +118,13 @@ module FixtureProject
   # @param arguments [Array<String>] extra command-line arguments
   # @return [String] everything YARD logged
   def run_yard(*arguments)
-    log = StringIO.new
-    original_io = YARD::Logger.instance.io
-    YARD::Logger.instance.io = log
-    Dir.chdir(project_dir) do
-      YARD::Registry.clear
-      YARD::Templates::Helpers::MarkupHelper.clear_markup_cache
-      YARD::CLI::Yardoc.run("--no-save", "--no-stats", *arguments)
+    capturing_log do
+      Dir.chdir(project_dir) do
+        YARD::Registry.clear
+        YARD::Templates::Helpers::MarkupHelper.clear_markup_cache
+        YARD::CLI::Yardoc.run("--no-save", "--no-stats", *arguments)
+      end
     end
-    log.string
-  ensure
-    YARD::Logger.instance.io = original_io
   end
 
   # @param path [String] a path below the output directory
@@ -110,6 +132,17 @@ module FixtureProject
   def generated(path) = File.read(File.join(output_dir, path))
 
   private
+
+  # Writes the images, one outside the project, and two symlinks that must
+  # not publish what they point at.
+  #
+  # @return [void]
+  def write_images
+    %w[docs/img/logo.png demo/demo.gif docs/img/chart.png].each { |image| write(image, IMAGE_BYTES) }
+    File.binwrite(File.join(sandbox, "outside.png"), IMAGE_BYTES)
+    File.symlink(File.join(sandbox, "outside.png"), File.join(project_dir, "docs/img/linked.png"))
+    File.symlink("../../.env", File.join(project_dir, "docs/img/leak.png"))
+  end
 
   # @return [String] a temporary directory, removed after the example
   def sandbox

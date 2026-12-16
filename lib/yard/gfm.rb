@@ -7,6 +7,7 @@ require_relative "gfm/alert"
 require_relative "gfm/alert_renderer"
 require_relative "gfm/image_source"
 require_relative "gfm/project_file"
+require_relative "gfm/output_directory"
 require_relative "gfm/image_publisher"
 require_relative "gfm/htmlify_extension"
 

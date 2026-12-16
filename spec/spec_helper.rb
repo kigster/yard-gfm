@@ -5,7 +5,8 @@ require "coverage/badge"
 
 SimpleCov.start do
   minimum_coverage 95
-  add_filter "/spec/"
+  # SimpleCov 1.x renamed add_filter to skip; Ruby 3.2 resolves to 0.22.
+  respond_to?(:skip) ? skip("/spec/") : add_filter("/spec/")
   self.formatters = SimpleCov::Formatter::MultiFormatter.new(
     [
       SimpleCov::Formatter::HTMLFormatter,
