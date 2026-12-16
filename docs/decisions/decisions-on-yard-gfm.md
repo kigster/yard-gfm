@@ -20,6 +20,7 @@
 - The rules follow GitHub: case-insensitive marker, which must end its line; nested blockquotes are never alerts.
 - A marker paragraph anywhere at a blockquote's top level starts an alert, because redcarpet merges blockquotes separated by a blank line.
 - No HTML parser dependency: markup providers emit regular HTML, and a tag scanner that tracks blockquote depth is enough. Nokogiri would be a native dependency for every consumer.
+- The scan is linear: one StringScanner pass per pattern, byte offsets throughout, and the nesting depth carried forward between markers. `Regexp#match(string, position)` and character offsets cost time proportional to the position, which made the first version quadratic.
 
 ## Stylesheet
 
@@ -35,10 +36,16 @@
 - Absolute URLs, `//host` URLs, `data:` URIs, anchors and `/paths` are skipped.
 - Missing files warn and never fail the build.
 - Nothing outside the project root is copied: `..` escapes and symlinks pointing out are refused, and only image extensions are copied, so `<img src=".env">` cannot publish a secret.
+- Every check that decides what is published (inside the root, image extension, regular file, size) runs on the symlink-free target, the file a copy reads. `logo.png -> ../../.env` is refused.
+- Files over 50 MB are refused: GitHub Pages rejects files over 100 MB, and an image that size in a README is a mistake.
+- A path with a NUL byte, and any `ArgumentError` or `SystemCallError` while resolving, reading or writing, becomes a warning. Nothing in the image path raises.
 - Copies go through YARD's serializer, so they land wherever `--output-dir` points.
+- Copies happen only through an allowlisted serializer: exactly `YARD::Serializers::FileSystemSerializer`, with a non-blank basepath. `yard server`'s `DocServerSerializer` has basepath `""` and would write at the filesystem root, so under the server nothing is copied and nothing is warned about.
 
 ## Project
 
 - RSpec with SimpleCov at 95% or more; integration specs run `yard doc` over a fixture project in a temporary directory.
 - RuboCop with zero offenses; YARD documentation at 100%.
+- Pull requests build the gem's own YARD site with `--fail-on-warning`, so a broken template fails before the merge.
+- `just publish` runs `rake permissions` first: `gem build` keeps on-disk modes, and under umask 027 the files would ship unreadable to other users. The task touches only the gemspec's files.
 - The gem documents itself with itself: its `.yardopts` has `--plugin gfm`, and the Docs workflow publishes the site to GitHub Pages.
