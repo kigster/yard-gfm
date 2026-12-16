@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+eval "$(rbenv init - bash 2>/dev/null || true)"
+bundle install

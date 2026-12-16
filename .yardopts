@@ -1,0 +1,13 @@
+--title "yard-gfm: GitHub alerts and README images on a YARD site"
+--plugin gfm
+--markup markdown
+--markup-provider redcarpet
+--readme README.md
+--output-dir doc
+--protected
+--no-private
+lib/**/*.rb
+-
+CHANGELOG.md
+LICENSE.txt
+docs/decisions/decisions-on-yard-gfm.md

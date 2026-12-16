@@ -1,0 +1,58 @@
+/*
+ * yard-gfm: GitHub alerts on a YARD site.
+ *
+ * The markup is GitHub's own (.markdown-alert, .markdown-alert-<kind>,
+ * .markdown-alert-title), so these rules also style alerts a markdown
+ * provider renders natively. The colours are GitHub's light theme, which
+ * matches YARD's default template.
+ */
+.markdown-alert {
+  --yard-gfm-alert-color: #59636e;
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  color: inherit;
+  border-left: 0.25em solid var(--yard-gfm-alert-color);
+}
+
+.markdown-alert > :first-child {
+  margin-top: 0;
+}
+
+.markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-alert .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0 0 0.5em;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--yard-gfm-alert-color);
+}
+
+.markdown-alert .markdown-alert-title .octicon {
+  flex-shrink: 0;
+  fill: currentColor;
+}
+
+.markdown-alert-note {
+  --yard-gfm-alert-color: #0969da;
+}
+
+.markdown-alert-tip {
+  --yard-gfm-alert-color: #1a7f37;
+}
+
+.markdown-alert-important {
+  --yard-gfm-alert-color: #8250df;
+}
+
+.markdown-alert-warning {
+  --yard-gfm-alert-color: #9a6700;
+}
+
+.markdown-alert-caution {
+  --yard-gfm-alert-color: #d1242f;
+}
